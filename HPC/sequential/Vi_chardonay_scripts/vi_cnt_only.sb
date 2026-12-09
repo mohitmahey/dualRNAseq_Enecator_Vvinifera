@@ -1,0 +1,18 @@
+#!/bin/bash --login
+#SBATCH --job-name=vi_counts
+#SBATCH --time=7:30:00
+#SBATCH --nodes=1
+#SBATCH --cpus-per-task=16
+#SBATCH --mem=32G
+#SBATCH --output=logs/vi_counts_%j.out
+#SBATCH --error=logs/vi_counts_%j.err
+
+# featureCounts only — STAR alignment already done (sorted_vi_transcripts/)
+set -e
+script_dir=$SLURM_SUBMIT_DIR
+#"$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+echo "[$(date)] Running featureCounts — Chardonnay"
+source ${script_dir}/3_vi_cnt.sh
+
+echo "[$(date)] Vi featureCounts complete"

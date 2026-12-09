@@ -1,0 +1,18 @@
+#!/bin/bash --login
+#SBATCH --job-name=en_counts
+#SBATCH --time=2:30:00
+#SBATCH --nodes=1
+#SBATCH --cpus-per-task=16
+#SBATCH --mem=32G
+#SBATCH --output=logs/en_counts_%j.out
+#SBATCH --error=logs/en_counts_%j.err
+
+# featureCounts only — STAR alignment already done (mildew_bams_sequential/)
+set -e
+script_dir=$SLURM_SUBMIT_DIR
+#"$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+echo "[$(date)] Running featureCounts — EnFrame"
+source ${script_dir}/3_en_cnt.sh
+
+echo "[$(date)] En featureCounts complete"

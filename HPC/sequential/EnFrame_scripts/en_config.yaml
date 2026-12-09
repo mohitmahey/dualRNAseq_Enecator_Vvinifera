@@ -1,0 +1,16 @@
+DIR="/path/to/Ery_grapes_host_pathogen"  # root project directory
+LIST="${DIR}/samples.list"                                # one sample base name per line (new batch only)
+THREADS=16                                                    # CPUs passed to STAR and SAMtools; keep in sync with --cpus-per-task
+
+# --- Erysiphe necator (EnFrame) genome inputs ---
+EN_GENOME="${DIR}/genome/EnFrame/ErySe_genome.fasta"  # EnFRAME01 assembly (GCA_024703715.1)
+EN_GTF="${DIR}/genome/EnFrame/genomic.gtf"            # gene annotation for EnFrame
+EN_IDX="${DIR}/genome/star_index_enframe"             # pre-built STAR index directory for EnFrame
+
+# --- EnFrame alignment outputs ---
+EN_ALN="${DIR}/sequential/mildew_star_alignments_sequential"  # raw STAR output directory (per-sample subdirs)
+EN_BAM="${DIR}/sequential/mildew_bams_sequential"             # final sorted + indexed BAMs, one per sample
+EN_COUNTS="${DIR}/sequential/mildew_counts_sequential.txt"    # featureCounts output matrix (genes × samples)
+
+# Reads that did not map to Chardonnay (produced by the Vi alignment step); used as input here
+VI_UNMAPPED="${DIR}/sequential/unmapped_vi"

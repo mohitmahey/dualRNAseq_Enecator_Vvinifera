@@ -1,0 +1,43 @@
+#!/bin/bash --login
+#SBATCH --job-name=vi_align
+#SBATCH --array=1-24
+#SBATCH --time=2:55:00
+#SBATCH --nodes=1
+#SBATCH --cpus-per-task=16
+#SBATCH --mem=100G
+#SBATCH --output=logs/vi_%A_%a.log
+
+script_dir=$SLURM_SUBMIT_DIR
+source "$script_dir/0_vi_cfg.yaml"
+
+sample=$(sed -n "${SLURM_ARRAY_TASK_ID}p" ${LIST})
+
+if [ -f "${VI_BAM}/${sample}.bam" ]; then
+    echo "[$(date)] ${sample} already done — skipping"
+    exit 0
+fi
+
+module purge
+module load STAR/2.7.11b-GCC-13.2.0
+module load SAMtools/1.19.2-GCC-13.2.0
+
+mkdir -p ${VI_ALN} ${VI_BAM} ${VI_UNMAPPED}
+
+echo "[$(date)] Aligning ${sample} → Chardonnay"
+
+STAR --runThreadN ${THREADS} \
+     --genomeDir ${VI_IDX} \
+     --readFilesIn ${DIR}/cleaned_files/${sample}_R1.fastq \
+                   ${DIR}/cleaned_files/${sample}_R2.fastq \
+     --outFileNamePrefix ${VI_ALN}/${sample}_ \
+     --outSAMtype BAM SortedByCoordinate \
+     --outSAMattributes NH HI AS NM MD \
+     --outReadsUnmapped Fastx
+
+mv ${VI_ALN}/${sample}_Aligned.sortedByCoord.out.bam ${VI_BAM}/${sample}.bam
+samtools index -@ ${THREADS} ${VI_BAM}/${sample}.bam
+
+mv ${VI_ALN}/${sample}_Unmapped.out.mate1 ${VI_UNMAPPED}/${sample}_R1.fastq
+mv ${VI_ALN}/${sample}_Unmapped.out.mate2 ${VI_UNMAPPED}/${sample}_R2.fastq
+
+echo "[$(date)] Done ${sample}"

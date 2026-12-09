@@ -1,0 +1,26 @@
+# config file for Erysiphe necator / Vitis vinifera host-pathogen RNAseq project
+
+# project root
+DIR="/path/to/Ery_grapes_host_pathogen"
+
+# --- Raw data and sample list ---
+RAW_FILES="${DIR}/raw_data"
+LIST="${DIR}/samples_new.list"
+
+# --- Genomes ---
+
+GENOME="${DIR}/genome/combined_En_vi_genome/combinedEnVi_genome.fa"
+
+# Sequential alignment genomes
+VI_GENOME="${DIR}/genome/ViVini_chardnay/ViVini_chardnay_hap1.fna"
+EN_GENOME="${DIR}/genome/EnFrame/ErySe_genome.fasta"
+
+# --- GTF ---
+GTF="${DIR}/genome/combined_En_vi_genome/combinedEnVi_genome.gtf"
+
+# Sequential alignment GTFs
+VI_GTF="${DIR}/genome/ViVini_chardnay/ViVini_chardnay_liftoff.gtf"
+EN_GTF="${DIR}/genome/EnFrame/genomic.gtf"
+
+# --- Threads (keep in sync with SLURM --cpus-per-task) ---
+THREADS=16

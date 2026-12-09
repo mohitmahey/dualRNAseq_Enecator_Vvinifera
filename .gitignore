@@ -1,0 +1,37 @@
+# OS and editor files
+.DS_Store
+*~
+__pycache__/
+
+# R session files
+.Rhistory
+.RData
+.Rproj.user/
+
+# Scratch
+working_files/
+
+# Large data and results (not part of the code repository)
+*.bam
+*.bai
+*.fastq
+*.fastq.gz
+*.fq
+*.fq.gz
+*.fa
+*.fasta
+*.fna
+*.gtf
+*.gff
+*.rds
+*.RData
+*.tif
+*.tiff
+logs/
+
+# Analysis outputs written by the scripts
+Analysis/DeSeq2/
+Analysis/WGCNA/
+Analysis/EffectorP/
+Analysis/MLO/
+Analysis/Alignment_matrices/

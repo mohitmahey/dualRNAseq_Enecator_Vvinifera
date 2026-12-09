@@ -1,0 +1,29 @@
+#!/bin/bash
+#SBATCH --job-name=flagstat_qc
+#SBATCH --output=logs/flagstat_qc_%j.log
+#SBATCH --cpus-per-task=4
+#SBATCH --mem=8G
+#SBATCH --time=02:00:00
+
+module load SAMtools
+
+DIR=/path/to/Ery_grapes_host_pathogen
+VI_BAMS=${DIR}/sequential/sorted_vi_transcripts
+EN_BAMS=${DIR}/sequential/mildew_bams_sequential
+OUT=${DIR}/sequential/flagstat_qc
+
+mkdir -p ${OUT}/chardonnay ${OUT}/enframe
+
+echo "[$(date)] Running flagstat on Chardonnay BAMs"
+for bam in ${VI_BAMS}/*.bam; do
+    sample=$(basename ${bam} .bam)
+    samtools flagstat -@ 4 ${bam} > ${OUT}/chardonnay/${sample}_flagstat.txt
+done
+
+echo "[$(date)] Running flagstat on EnFrame BAMs"
+for bam in ${EN_BAMS}/*.bam; do
+    sample=$(basename ${bam} .bam)
+    samtools flagstat -@ 4 ${bam} > ${OUT}/enframe/${sample}_flagstat.txt
+done
+
+echo "[$(date)] Done — results in ${OUT}"

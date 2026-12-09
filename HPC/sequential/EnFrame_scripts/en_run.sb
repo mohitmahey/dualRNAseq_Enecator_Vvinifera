@@ -1,0 +1,40 @@
+#!/bin/bash --login
+#SBATCH --job-name=en_align
+#SBATCH --array=1-24
+#SBATCH --time=2:55:00
+#SBATCH --nodes=1
+#SBATCH --cpus-per-task=16
+#SBATCH --mem=100G
+#SBATCH --output=logs/en_%A_%a.log
+
+# Submit AFTER vi array job completes — needs unmapped FASTQs from Vi step
+script_dir=$SLURM_SUBMIT_DIR
+source "$script_dir/en_config.yaml"
+
+sample=$(sed -n "${SLURM_ARRAY_TASK_ID}p" ${LIST})
+
+if [ -f "${EN_BAM}/${sample}.bam" ]; then
+    echo "[$(date)] ${sample} already done — skipping"
+    exit 0
+fi
+
+module purge
+module load STAR/2.7.11b-GCC-13.2.0
+module load SAMtools/1.19.2-GCC-13.2.0
+
+mkdir -p ${EN_ALN} ${EN_BAM}
+
+echo "[$(date)] Aligning ${sample} unmapped reads → EnFrame"
+
+STAR --runThreadN ${THREADS} \
+     --genomeDir ${EN_IDX} \
+     --readFilesIn ${VI_UNMAPPED}/${sample}_R1.fastq \
+                   ${VI_UNMAPPED}/${sample}_R2.fastq \
+     --outFileNamePrefix ${EN_ALN}/${sample}_ \
+     --outSAMtype BAM SortedByCoordinate \
+     --outSAMattributes NH HI AS NM MD
+
+mv ${EN_ALN}/${sample}_Aligned.sortedByCoord.out.bam ${EN_BAM}/${sample}.bam
+samtools index -@ ${THREADS} ${EN_BAM}/${sample}.bam
+
+echo "[$(date)] Done ${sample}"

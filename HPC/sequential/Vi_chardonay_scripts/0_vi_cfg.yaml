@@ -1,0 +1,14 @@
+DIR="/path/to/Ery_grapes_host_pathogen"  # root project directory
+LIST="${DIR}/samples.list"                                # one sample base name per line (new batch only)
+THREADS=16                                                    # CPUs passed to STAR and SAMtools; keep in sync with --cpus-per-task
+
+# --- Chardonnay (Vitis vinifera) genome inputs ---
+VI_GENOME="${DIR}/genome/ViVini_chardnay/ViVini_chardnay_hap1.fna"      # haplotype-1 assembly (FASTA)
+VI_GTF="${DIR}/genome/ViVini_chardnay/ViVini_chardnay_liftoff.gtf"      # gene annotation lifted from Pinot Noir via Liftoff
+VI_IDX="${DIR}/genome/star_index_vi"                                     # pre-built STAR index directory for Chardonnay
+
+# --- Chardonnay alignment outputs ---
+VI_ALN="${DIR}/sequential/star_alignments_vi"       # raw STAR output directory (per-sample subdirs)
+VI_BAM="${DIR}/sequential/sorted_vi_transcripts"    # final sorted + indexed BAMs, one per sample
+VI_UNMAPPED="${DIR}/sequential/unmapped_vi"         # reads that did NOT map to Chardonnay; fed into EnFrame step
+VI_COUNTS="${DIR}/sequential/raw_counts_vi.txt"     # featureCounts output matrix (genes × samples)
