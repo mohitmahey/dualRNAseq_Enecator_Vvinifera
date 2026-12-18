@@ -4,7 +4,7 @@ rm(list = ls())
 
 # setting the dir
 setwd(file.path(Sys.getenv("DUAL_RNASEQ_DIR", "."), "Analysis"))
-#load("WGCNA/eryne/Data/wgcna_eryne_workspace.RData")
+load("WGCNA/eryne/Data/wgcna_eryne_workspace.RData")
 
 # Packages ----
 library(WGCNA, quietly = TRUE)
@@ -300,6 +300,153 @@ for (mod in modules_of_interest) {
   ggsave(paste0("WGCNA/eryne/Figures/module_BoxPlots/", mod_name, "_eigenvalues.png"), p,
          width = 14, height = 8, dpi = 600, bg = "white")
 }
+# two box plots
+
+iso_box_cols <- c(EnFRAME01 = "#1B9E77", BPPQ.5 = "#D4957F")   # Dark2
+for (mod in modules_of_interest) {
+  mod_name <- sub("^ME", "", mod)
+  
+  plot_df <- Modules_Cor_long %>%
+    filter(Modules == mod) %>%
+    mutate(Hours.post.inoculation = factor(Hours.post.inoculation, levels = hpi_levels),
+           Isolate = factor(Isolate, levels = c("EnFRAME01", "BPPQ.5")))
+  
+  p <- ggplot(plot_df, aes(x = Hours.post.inoculation, y = Eigenvalues,
+                           fill = Isolate, col = Isolate)) +
+    geom_boxplot(alpha = 0.3, outlier.shape = NA, width = 0.7,
+                 position = position_dodge(0.8)) +
+    ggforce::geom_sina(aes(shape = Isolate), alpha = 0.7, size = 2.5, maxwidth = 0.3,
+                       position = position_dodge(0.8)) +
+    scale_fill_manual(values  = iso_box_cols) +
+    scale_color_manual(values = iso_box_cols) +
+    scale_shape_manual(values = c("EnFRAME01" = 16, "BPPQ.5" = 17)) +
+    theme_minimal(base_size = 44, base_family = "Times New Roman") +
+    theme(legend.position = "right",
+          plot.title   = element_text(hjust = 0.5),
+          panel.border = element_rect(color = "black", fill = NA, linewidth = 0.8)) +
+    labs(title = paste0("EN", mod_name),
+         x = "Hours post inoculation", y = "Eigengene value",
+         fill = "Isolate", color = "Isolate", shape = "Isolate")
+  
+  ggsave(paste0("WGCNA/eryne/Figures/module_BoxPlots_sep/", mod_name, "_eigenvalues.pdf"), p,
+         width = 14, height = 8, device = cairo_pdf)
+  ggsave(paste0("WGCNA/eryne/Figures/module_BoxPlots_sep/", mod_name, "_eigenvalues.png"), p,
+         width = 14, height = 8, dpi = 600, bg = "white")
+}
+
+##### Module statistics: two-way ANOVA + emmeans (Tukey HPI, BH isolate) ####
+# Per module: Eigenvalues ~ Isolate * HPI
+#   time points: HPI vs HPI (averaged over isolates), Tukey  -> letters (same letter = not different)
+#   isolates   : EnFRAME01 vs BPPQ.5 at each HPI, BH        -> brackets + stars
+library(emmeans)
+library(multcompView)
+dir.create("WGCNA/eryne/Figures/module_stats", showWarnings = FALSE, recursive = TRUE)
+
+stars <- function(p) as.character(symnum(p, corr = FALSE, na = FALSE,
+                                         cutpoints = c(0, .001, .01, .05, 1),
+                                         symbols = c("***","**","*","")))
+
+# colors of isolates to use
+iso_stat_cols <- c(EnFRAME01 = "#088158FF", BPPQ.5 = "#BA2F2AFF")
+anova_all <- list(); hpi_all <- list(); iso_all <- list(); let_iso_all <- list()
+
+for (mod in modules_of_interest) {
+  mod <- "MEblack"
+  mod_name <- sub("^ME", "", mod)
+  d <- Modules_Cor_long %>% filter(Modules == mod) %>%
+    mutate(HPI = factor(Hours.post.inoculation, levels = hpi_levels),
+           Isolate = factor(Isolate, levels = c("EnFRAME01", "BPPQ.5")))
+  
+  # one model per module; every table and every letter below is read off this fit
+  fit <- aov(Eigenvalues ~ Isolate * HPI, data = d)
+  
+  # label placement: data height, and the tallest point at each HPI
+  rng <- diff(range(d$Eigenvalues))
+  hpi_top <- d %>% group_by(HPI) %>% summarise(ymax = max(Eigenvalues), .groups = "drop")
+  
+  a <- summary(fit)[[1]]
+  anova_all[[mod]] <- data.frame(Module = mod, Term = trimws(rownames(a))[1:3],
+                                 Df = a$Df[1:3], F = a$`F value`[1:3], p = a$`Pr(>F)`[1:3])
+  # Tukey HSD on HPI (averaged over isolates)
+  tk <- TukeyHSD(fit)   # all terms: multcompLetters4 needs every term, CSV keeps $HPI only
+  hpi_all[[mod]] <- data.frame(Module = mod, Comparison = rownames(tk$HPI), tk$HPI,
+                               row.names = NULL, check.names = FALSE)
+  
+  iso <- as.data.frame(pairs(emmeans(fit, ~ Isolate | HPI)))
+  iso$p.adj_BH <- p.adjust(iso$p.value, "BH")
+  iso_all[[mod]] <- cbind(Module = mod, iso)
+  
+  # time points: Tukey letters on the HPI means (averaged over isolates)
+  lt  <- multcompView::multcompLetters4(fit, tk)$HPI$Letters
+  let <- data.frame(HPI = factor(names(lt), levels = hpi_levels), .group = unname(lt)) %>%
+    left_join(hpi_top, by = "HPI") %>% mutate(y = ymax + 0.05 * rng)
+  
+  # interaction-safe companion: Tukey letters computed inside each isolate separately.
+  # Use these (CSV) to read modules with a significant Isolate:HPI term, where one set of
+  # letters averaged over isolates can hide that the isolates differ in their time course.
+  let_iso_all[[mod]] <- bind_rows(lapply(levels(d$Isolate), function(iso) {
+    fi  <- aov(Eigenvalues ~ HPI, data = droplevels(filter(d, Isolate == iso)))
+    lt2 <- multcompView::multcompLetters4(fi, TukeyHSD(fi))$HPI$Letters
+    data.frame(Module = mod, Isolate = iso,
+               HPI = factor(names(lt2), levels = hpi_levels), .group = unname(lt2))
+  }))
+
+  p_hpi <- ggplot(d, aes(x = HPI, y = Eigenvalues, fill = HPI, col = HPI)) +
+    geom_boxplot(alpha = 0.3, outlier.shape = NA) +
+    ggforce::geom_sina(aes(shape = Isolate), alpha = 0.7, size = 2.5) +
+    geom_text(data = let, aes(x = HPI, y = y, label = .group), inherit.aes = FALSE,
+              vjust = 0, size = 12, color = "black", family = "Times New Roman") +
+    scale_fill_manual(values  = palette.colors(8, "Okabe-Ito")) +
+    scale_color_manual(values = palette.colors(8, "Okabe-Ito")) +
+    scale_shape_manual(values = c("EnFRAME01" = 16, "BPPQ.5" = 17)) +
+    scale_y_continuous(expand = expansion(mult = c(0.05, 0.18))) +
+    theme_minimal(base_size = 44, base_family = "Times New Roman") +
+    theme(legend.position = "right", plot.title = element_text(hjust = 0.5),
+          panel.border = element_rect(color = "black", fill = NA, linewidth = 0.8)) +
+    labs(title = paste0("EN", mod_name), x = "Hours post inoculation",
+         y = "Eigengene value", fill = "HPI", color = "HPI", shape = "Isolate")
+  ggsave(paste0("WGCNA/eryne/Figures/module_stats/", mod_name, "_timepoints_tukey.png"), p_hpi,
+         width = 14, height = 8, dpi = 600, bg = "white")
+  ggsave(paste0("WGCNA/eryne/Figures/module_stats/", mod_name, "_timepoints_tukey.pdf"), p_hpi,
+         width = 14, height = 8, device = cairo_pdf)
+
+  # isolates: brackets (EnFRAME01 box x-0.2 to BPPQ.5 box x+0.2) + stars, significant HPIs only
+  br <- iso %>% left_join(hpi_top, by = "HPI") %>%
+    mutate(label = stars(p.adj_BH)) %>% filter(label != "") %>%
+    mutate(x = as.numeric(HPI), x1 = x - 0.2, x2 = x + 0.2,
+           y = ymax + 0.06 * rng, ytick = y - 0.03 * rng)
+  br_path <- br %>% rowwise() %>%
+    reframe(HPI = HPI, x = c(x1, x1, x2, x2), y = c(ytick, y, y, ytick))
+
+  p_iso <- ggplot(d, aes(x = HPI, y = Eigenvalues, fill = Isolate, col = Isolate)) +
+    geom_boxplot(alpha = 0.3, outlier.shape = NA, width = 0.7, position = position_dodge(0.8)) +
+    ggforce::geom_sina(aes(shape = Isolate), alpha = 0.7, size = 2.5, maxwidth = 0.3,
+                       position = position_dodge(0.8)) +
+    geom_path(data = br_path, aes(x = x, y = y, group = HPI), inherit.aes = FALSE,
+              linewidth = 0.8, linejoin = "mitre") +
+    geom_text(data = br, aes(x = x, y = y, label = label), inherit.aes = FALSE,
+              vjust = 0.3, size = 11, color = "black", family = "Arial") +   # Arial stars: plainer than Times
+    scale_fill_manual(values  = iso_stat_cols) +
+    scale_color_manual(values = iso_stat_cols) +
+    scale_shape_manual(values = c("EnFRAME01" = 16, "BPPQ.5" = 17)) +
+    scale_y_continuous(expand = expansion(mult = c(0.05, 0.22))) +
+    guides(fill = "none", color = "none",
+           shape = guide_legend(override.aes = list(colour = unname(iso_stat_cols), size = 10))) +
+    theme_minimal(base_size = 44, base_family = "Times New Roman") +
+    theme(legend.position = "right", plot.title = element_text(hjust = 0.5),
+          panel.border = element_rect(color = "black", fill = NA, linewidth = 0.8)) +
+    labs(title = paste0("EN", mod_name), x = "Hours post inoculation",
+         y = "Eigengene value", fill = "Isolate", color = "Isolate", shape = "Isolate")
+  ggsave(paste0("WGCNA/eryne/Figures/module_stats/", mod_name, "_isolates_brackets.png"), p_iso,
+         width = 14, height = 8, dpi = 600, bg = "white")
+  ggsave(paste0("WGCNA/eryne/Figures/module_stats/", mod_name, "_isolates_brackets.pdf"), p_iso,
+         width = 14, height = 8, device = cairo_pdf)
+}
+
+write.csv(bind_rows(anova_all), "WGCNA/eryne/Results/ME_twoway_ANOVA.csv", row.names = FALSE)
+write.csv(bind_rows(hpi_all),   "WGCNA/eryne/Results/ME_HPI_pairs_Tukey.csv", row.names = FALSE)
+write.csv(bind_rows(iso_all),   "WGCNA/eryne/Results/ME_isolate_within_HPI_BH.csv", row.names = FALSE)
+write.csv(bind_rows(let_iso_all), "WGCNA/eryne/Results/ME_HPI_letters_by_isolate_Tukey.csv", row.names = FALSE)
 
 # MEmagenta: isolate-driven — color by Isolate
 plot_mag <- Modules_Cor_long %>%

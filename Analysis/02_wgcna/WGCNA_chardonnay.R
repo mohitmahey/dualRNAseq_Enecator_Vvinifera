@@ -348,11 +348,11 @@ for (mod in paste0("ME", isolate_modules)) {
                  position = position_dodge(0.8), width = 0.6) +
     # geom_point(aes(shape = Isolate), alpha = 0.1, size = 2.5,
     #            position = position_jitterdodge(dodge.width = 0.8, jitter.width = 0.15)) +
-    stat_summary(aes(group = Isolate), fun = mean, geom = "line", linewidth = 3,
+    stat_summary(aes(group = Isolate), fun = median, geom = "line", linewidth = 3,
                  position = position_dodge(0.8)) +
     scale_fill_manual(values  = iso_cols) +
     scale_color_manual(values = iso_cols) +
-    scale_shape_manual(values = iso_shapes) +
+    #scale_shape_manual(values = iso_shapes) +
     theme_minimal(base_size = 44, base_family = "Times New Roman") +
     theme(legend.position = "right",
           panel.grid.major = element_line(color = "grey92", linewidth = 0.3),
@@ -361,7 +361,7 @@ for (mod in paste0("ME", isolate_modules)) {
           panel.border = element_rect(color = "black", fill = NA, linewidth = 0.8)) +
     labs(title = paste0("VV", mod_name),
          x = "Hours post inoculation", y = "Eigengene value",
-         fill = "Isolate", color = "Isolate", shape = "Isolate")
+         fill = "Isolate", color = "Isolate")
 
   ggsave(paste0("WGCNA/chardonay/Figures/module_Boxplots/isolate/", mod_name, "_eigenvalues.pdf"), p_iso,
          width = 15, height = 8, device = cairo_pdf)
@@ -369,7 +369,92 @@ for (mod in paste0("ME", isolate_modules)) {
          width = 15, height = 8, dpi = 600, bg = "white")
 }
 
-# Module eigengene line plots ----
+##### Module statistics: water vs isolates (two-way ANOVA + emmeans, BH) ####
+# Per module: Eigenvalues ~ Isolate * HPI, Isolate = EnFRAME01 / BPPQ.5 / water
+#   at each HPI, each isolate is contrasted against water (Dunnett-type, trt.vs.ctrl)
+#   16 contrasts per module, BH-corrected -> coloured brackets + stars
+library(emmeans)
+dir.create("WGCNA/chardonay/Figures/module_stats", showWarnings = FALSE, recursive = TRUE)
+
+stars <- function(p) as.character(symnum(p, corr = FALSE, na = FALSE,
+                   cutpoints = c(0, .001, .01, .05, 1), symbols = c("***","**","*","")))
+# brackets/stars use the saturated parents of the pastel iso_cols: same hue, readable as thin lines
+br_cols <- c(EnFRAME01 = "#1B9E77", BPPQ.5 = "#D95F02")
+iso_order <- c("EnFRAME01", "BPPQ.5", "water")
+dodge <- 0.8
+off   <- c(EnFRAME01 = -dodge/3, BPPQ.5 = 0, water = dodge/3)   # centres of the 3 dodged boxes
+anova_all <- list(); cmp_all <- list()
+
+for (mod in paste0("ME", isolate_modules)) {
+  mod_name <- sub("^ME", "", mod)
+  d <- Modules_Cor_long %>% filter(Modules == mod) %>%
+    mutate(HPI     = factor(Hours.post.inoculation, levels = hpi_levels),
+           Isolate = factor(Isolate, levels = iso_order))
+  fit <- aov(Eigenvalues ~ Isolate * HPI, data = d)
+  rng <- diff(range(d$Eigenvalues))
+  hpi_top <- d %>% group_by(HPI) %>% summarise(ymax = max(Eigenvalues), .groups = "drop")
+
+  a <- summary(fit)[[1]]
+  anova_all[[mod]] <- data.frame(Module = mod, Term = trimws(rownames(a))[1:3],
+                                 Df = a$Df[1:3], F = a$`F value`[1:3], p = a$`Pr(>F)`[1:3])
+
+  cmp <- as.data.frame(contrast(emmeans(fit, ~ Isolate | HPI), method = "trt.vs.ctrl",
+                                ref = which(iso_order == "water"), adjust = "none"))
+  cmp$p.adj_BH <- p.adjust(cmp$p.value, "BH")        # BH over the 16 tests of this module
+  cmp$Isolate  <- sub(" - water", "", cmp$contrast)
+  cmp_all[[mod]] <- cbind(Module = mod, cmp)
+
+  # lower bracket: water vs BPPQ.5 (adjacent boxes); upper: water vs EnFRAME01 (outer boxes)
+  br <- cmp %>% left_join(hpi_top, by = "HPI") %>%
+    mutate(label = stars(p.adj_BH)) %>% filter(label != "") %>%
+    mutate(x  = as.numeric(HPI),
+           x1 = x + off[["water"]],
+           x2 = x + ifelse(Isolate == "BPPQ.5", off[["BPPQ.5"]], off[["EnFRAME01"]]),
+           y  = ymax + ifelse(Isolate == "BPPQ.5", 0.06, 0.17) * rng,
+           ytick = y - 0.03 * rng, xm = (x1 + x2) / 2)
+  br_path <- br %>% rowwise() %>%
+    reframe(id = paste(HPI, Isolate), Isolate = Isolate,
+            x = c(x1, x1, x2, x2), y = c(ytick, y, y, ytick))
+
+  # one bracket + star layer per isolate, drawn in that isolate's colour
+  # (a second colour scale is not possible here, so colour is set per layer)
+  sig_layers <- lapply(names(br_cols), function(iso) list(
+    geom_path(data = filter(br_path, Isolate == iso), aes(x = x, y = y, group = id),
+              inherit.aes = FALSE, colour = br_cols[[iso]], linewidth = 0.8, linejoin = "mitre"),
+    geom_text(data = filter(br, Isolate == iso), aes(x = xm, y = y, label = label),
+              inherit.aes = FALSE, colour = br_cols[[iso]],
+              vjust = 0.3, size = 9, family = "Arial")   # Arial stars: plainer than Times
+  ))
+
+  p_stat <- ggplot(d, aes(x = HPI, y = Eigenvalues, fill = Isolate, col = Isolate)) +
+    geom_boxplot(aes(color = after_scale(alpha(colour, 0.6))),
+                 alpha = 0.1, linewidth = 0.3, outlier.shape = NA,
+                 position = position_dodge(dodge), width = 0.6) +
+    stat_summary(aes(group = Isolate), fun = median, geom = "line", linewidth = 3,
+                 position = position_dodge(dodge)) +
+    sig_layers +
+    scale_fill_manual(values  = iso_cols) +
+    scale_color_manual(values = iso_cols) +
+    scale_y_continuous(expand = expansion(mult = c(0.05, 0.28))) +
+    theme_minimal(base_size = 44, base_family = "Times New Roman") +
+    theme(legend.position = "right",
+          panel.grid.major = element_line(color = "grey92", linewidth = 0.3),
+          panel.grid.minor = element_blank(),
+          plot.title   = element_text(hjust = 0.5),
+          panel.border = element_rect(color = "black", fill = NA, linewidth = 0.8)) +
+    labs(title = paste0("VV", mod_name), x = "Hours post inoculation",
+         y = "Eigengene value", fill = "Isolate", color = "Isolate")
+
+  ggsave(paste0("WGCNA/chardonay/Figures/module_stats/", mod_name, "_water_vs_isolates.png"), p_stat,
+         width = 15, height = 8, dpi = 600, bg = "white")
+  ggsave(paste0("WGCNA/chardonay/Figures/module_stats/", mod_name, "_water_vs_isolates.pdf"), p_stat,
+         width = 15, height = 8, device = cairo_pdf)
+}
+
+write.csv(bind_rows(anova_all), "WGCNA/chardonay/Results/ME_twoway_ANOVA.csv", row.names = FALSE)
+write.csv(bind_rows(cmp_all),   "WGCNA/chardonay/Results/ME_isolate_vs_water_BH.csv", row.names = FALSE)
+
+ # Module eigengene line plots ----
 dir.create("WGCNA/chardonay/Figures/module_LinePlot", showWarnings = FALSE, recursive = TRUE)
 
 iso_linetypes <- c(EnFRAME01 = "solid", BPPQ.5 = "dotted", water = "dashed")
@@ -640,4 +725,4 @@ for (target_module in isolate_modules) {
 save(gene_count, mergedColors, MEs, metadata, TOM, geneModuleMembership,
      file = "WGCNA/chardonay/Data/wgcna_results_chardonnay.RData")
 
-message("Chardonnay WGCNA complete. RData saved to WGCNA/chardonay/Data/wgcna_results_chardonnay.RData")
+ message("Chardonnay WGCNA complete. RData saved to WGCNA/chardonay/Data/wgcna_results_chardonnay.RData")
